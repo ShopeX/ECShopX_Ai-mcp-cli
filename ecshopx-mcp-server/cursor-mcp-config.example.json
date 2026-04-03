@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "ecshopx": {
+      "command": "node",
+      "args": ["REPLACE_WITH_JAVA_REPO_ROOT/ecshopx-mcp-server/dist/index.js"],
+      "cwd": "REPLACE_WITH_JAVA_REPO_ROOT",
+      "env": {
+        "ECX_BASE_URL": "https://your-api.example.com",
+        "ECX_MCP_CONFIG_PATH": "REPLACE_WITH_JAVA_REPO_ROOT/ecshopx-mcp-server/config.json"
+      }
+    }
+  }
+}

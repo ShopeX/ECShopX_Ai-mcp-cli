@@ -1,0 +1,4 @@
+# tsc 应只输出到 dist/；勿将编译产物留在 src（否则 Vitest/Node 会优先解析 src/**/*.js 导致跑旧逻辑）
+src/**/*.js
+src/**/*.js.map
+src/**/*.d.ts

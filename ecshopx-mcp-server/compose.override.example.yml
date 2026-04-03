@@ -1,0 +1,26 @@
+# 复制为 compose.override.yml（已加入 .gitignore），与本目录 docker-compose.yml 合并使用。
+# 在仓库根 Java/：
+#   docker compose -f ecshopx-mcp-server/docker-compose.yml -f ecshopx-mcp-server/compose.override.yml up --build
+# 在 ecshopx-mcp-server/：
+#   docker compose -f docker-compose.yml -f compose.override.yml up --build
+#
+# 示例：仅覆盖宿主机端口（取消注释并修改）
+# services:
+#   ecshopx-mcp:
+#     ports:
+#       - "3031:3030"
+#
+# 示例：为 /mcp 启用 Bearer（与 .env 中 ECX_MCP_HTTP_TOKEN 一致）
+# services:
+#   ecshopx-mcp:
+#     environment:
+#       ECX_MCP_HTTP_TOKEN: "${ECX_MCP_HTTP_TOKEN}"
+#
+# 示例：切到内置前端匿名推荐 profile
+# services:
+#   ecshopx-mcp:
+#     environment:
+#       ECX_MCP_CONFIG_PATH: "/app/ecshopx-mcp-server/config.front-public.example.json"
+
+services:
+  ecshopx-mcp: {}

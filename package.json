@@ -1,0 +1,46 @@
+{
+  "name": "ecshopx-agent-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "vitest": "^3.0.9"
+  },
+  "workspaces": [
+    "ecshopx-agent-core",
+    "ecshopx-mcp-server",
+    "ecshopx-cli"
+  ],
+  "scripts": {
+    "clean": "rm -rf ecshopx-agent-core/dist ecshopx-mcp-server/dist ecshopx-cli/dist",
+    "rebuild": "npm run clean && npm run build",
+    "build": "npm run build -w ecshopx-agent-core && npm run build -w ecshopx-mcp-server && npm run build -w ecshopx-cli",
+    "typecheck": "npm run typecheck -w ecshopx-agent-core && npm run typecheck -w ecshopx-mcp-server && npm run typecheck -w ecshopx-cli",
+    "pretest": "bash scripts/check-no-src-js.sh",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "ci": "npm run build && npm test",
+    "mcp:stdio": "node ecshopx-mcp-server/dist/index.js",
+    "mcp:http": "node ecshopx-mcp-server/dist/transport/http.js",
+    "mcp:smoke:http": "bash scripts/smoke-mcp-http.sh",
+    "docker:build-mcp": "docker build -f ecshopx-mcp-server/Dockerfile .",
+    "docker:up-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml up --build",
+    "docker:up-mcp:front-public": "docker compose --env-file ecshopx-mcp-server/.env.front-public.example -f ecshopx-mcp-server/docker-compose.yml up --build",
+    "docker:up-mcp:front-member-readonly": "docker compose --env-file ecshopx-mcp-server/.env.front-member-readonly.example -f ecshopx-mcp-server/docker-compose.yml up --build",
+    "docker:down-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml down",
+    "docker:ps-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml ps",
+    "docker:logs-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml logs -f --tail=200",
+    "docker:restart-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml restart",
+    "docker:config-mcp": "docker compose -f ecshopx-mcp-server/docker-compose.yml config --quiet",
+    "docker:config-mcp:front-public": "docker compose --env-file ecshopx-mcp-server/.env.front-public.example -f ecshopx-mcp-server/docker-compose.yml config --quiet",
+    "docker:config-mcp:front-member-readonly": "docker compose --env-file ecshopx-mcp-server/.env.front-member-readonly.example -f ecshopx-mcp-server/docker-compose.yml config --quiet",
+    "docker:config-mcp:print": "docker compose -f ecshopx-mcp-server/docker-compose.yml config",
+    "docker:smoke-mcp:front-public": "bash scripts/smoke-mcp-http-with-env.sh ecshopx-mcp-server/.env.front-public.example",
+    "docker:smoke-mcp:front-member-readonly": "bash scripts/smoke-mcp-http-with-env.sh ecshopx-mcp-server/.env.front-member-readonly.example",
+    "docker:validate-all": "bash scripts/validate-docker-mcp-compose.sh"
+  }
+}
+

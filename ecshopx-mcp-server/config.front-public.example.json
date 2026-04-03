@@ -1,0 +1,18 @@
+{
+  "staticToolKeys": [
+    "ecshopx_h5_goods_list",
+    "ecshopx_h5_goods_detail",
+    "ecshopx_h5_category_list",
+    "ecshopx_h5_category_children",
+    "ecshopx_h5_template_widget_items",
+    "ecshopx_h5_promo_seckill_list",
+    "ecshopx_h5_promo_seckill_info",
+    "ecshopx_h5_promo_groups_list",
+    "ecshopx_h5_recommend_like_list",
+    "ecshopx_h5_coupon_public_list",
+    "ecshopx_member_points_rule_get",
+    "ecshopx_server_info",
+    "ecshopx_catalog_list",
+    "ecshopx_session_clear"
+  ]
+}

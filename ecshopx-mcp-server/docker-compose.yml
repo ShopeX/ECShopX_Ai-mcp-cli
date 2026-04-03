@@ -1,0 +1,62 @@
+# 用法（在仓库根目录 Java/）：
+#   npm run docker:up-mcp
+#   或：docker compose -f ecshopx-mcp-server/docker-compose.yml up --build
+#
+# 在 ecshopx-mcp-server/ 目录：docker compose up --build（context 仍为上级 Java/）
+#
+# MCP HTTP：http://127.0.0.1:${ECX_MCP_PUBLISH_PORT:-3030}/mcp ，健康检查：/health
+# 变量：复制 .env.example 为 Java/.env 或 ecshopx-mcp-server/.env 后 compose 会自动读取
+#
+# 项目名（容器前缀 ecshopx-mcp-*）：docker compose -p ecshopx-mcp ... 可覆盖
+
+name: ecshopx-mcp
+
+services:
+  ecshopx-mcp:
+    init: true
+    build:
+      context: ..
+      dockerfile: ecshopx-mcp-server/Dockerfile
+    ports:
+      - "${ECX_MCP_PUBLISH_PORT:-3030}:3030"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:'+(process.env.ECX_MCP_HTTP_PORT||3030)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    environment:
+      ECX_MCP_HTTP_HOST: "0.0.0.0"
+      ECX_MCP_HTTP_PORT: "3030"
+      ECX_MCP_CONFIG_PATH: ${ECX_MCP_CONFIG_PATH:-/app/ecshopx-mcp-server/config.json}
+      ECX_BASE_URL: ${ECX_BASE_URL:-}
+      ECX_ACCESS_TOKEN: ${ECX_ACCESS_TOKEN:-}
+      ECX_MEMBER_ACCESS_TOKEN: ${ECX_MEMBER_ACCESS_TOKEN:-}
+      ECX_GUARD_ALL_WRITES: ${ECX_GUARD_ALL_WRITES:-0}
+      ECX_MCP_AUDIT: ${ECX_MCP_AUDIT:-0}
+      ECX_MCP_MAX_UPSTREAM_TIMEOUT_MS: ${ECX_MCP_MAX_UPSTREAM_TIMEOUT_MS:-}
+      ECX_MCP_STALE_GRACE_MS: ${ECX_MCP_STALE_GRACE_MS:-}
+      ECX_MCP_COMPACT_MAX_ITEMS: ${ECX_MCP_COMPACT_MAX_ITEMS:-}
+      ECX_MCP_COMPACT_MAX_OBJECT_FIELDS: ${ECX_MCP_COMPACT_MAX_OBJECT_FIELDS:-}
+      ECX_MCP_COMPACT_MAX_STRING_LENGTH: ${ECX_MCP_COMPACT_MAX_STRING_LENGTH:-}
+      ECX_MCP_MAX_CONCURRENCY: ${ECX_MCP_MAX_CONCURRENCY:-}
+      ECX_MCP_RATE_LIMIT_WINDOW_MS: ${ECX_MCP_RATE_LIMIT_WINDOW_MS:-}
+      ECX_MCP_RATE_LIMIT_MAX_REQUESTS: ${ECX_MCP_RATE_LIMIT_MAX_REQUESTS:-}
+      ECX_MCP_RATE_LIMIT_MAX_REQUESTS_PER_TOOL: ${ECX_MCP_RATE_LIMIT_MAX_REQUESTS_PER_TOOL:-}
+      # 非空时 /mcp 需 Bearer；留空则不启用
+      ECX_MCP_HTTP_TOKEN: ${ECX_MCP_HTTP_TOKEN:-}
+    # 可选：挂载白名单（需与镜像内 ECX_MCP_CONFIG_PATH 一致，默认 /app/ecshopx-mcp-server/config.json）
+    # volumes:
+    #   - ./mcp-config.json:/app/ecshopx-mcp-server/config.json:ro

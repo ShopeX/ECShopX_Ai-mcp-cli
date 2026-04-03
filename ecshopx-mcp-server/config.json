@@ -1,0 +1,33 @@
+{
+  "staticToolKeys": [
+    "ecshopx_h5_goods_list",
+    "ecshopx_h5_goods_detail",
+    "ecshopx_h5_category_list",
+    "ecshopx_h5_category_children",
+    "ecshopx_h5_template_widget_items",
+    "ecshopx_h5_promo_seckill_list",
+    "ecshopx_h5_promo_seckill_info",
+    "ecshopx_h5_promo_groups_list",
+    "ecshopx_h5_recommend_like_list",
+    "ecshopx_h5_coupon_public_list",
+    "ecshopx_member_points_rule_get",
+
+    "ecshopx_member_auth_login",
+    "ecshopx_member_auth_refresh",
+    "ecshopx_member_profile_get",
+    "ecshopx_member_statistical_get",
+    "ecshopx_member_browse_history_list",
+    "ecshopx_member_orders_list",
+    "ecshopx_member_cart_get",
+    "ecshopx_member_cart_count",
+    "ecshopx_member_coupons_list",
+    "ecshopx_member_vip_get",
+    "ecshopx_member_points_info",
+    "ecshopx_member_addresses_list",
+    "ecshopx_member_invoices_list",
+
+    "ecshopx_server_info",
+    "ecshopx_catalog_list",
+    "ecshopx_session_clear"
+  ]
+}

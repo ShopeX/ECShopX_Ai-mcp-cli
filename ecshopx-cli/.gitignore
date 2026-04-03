@@ -1,0 +1,4 @@
+# 编译产物只应在 dist/；勿输出到 src
+src/**/*.js
+src/**/*.js.map
+src/**/*.d.ts

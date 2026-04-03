@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "ecshopx-http": {
+      "url": "http://127.0.0.1:3030/mcp",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_ECX_MCP_HTTP_TOKEN"
+      }
+    }
+  }
+}
