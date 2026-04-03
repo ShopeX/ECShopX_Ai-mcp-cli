@@ -666,7 +666,7 @@ function isCatalogToolKey(key: string): boolean {
 }
 
 function printHelp(): void {
-  console.log(`# If this text looks outdated: cd ai-tool && npm run build -w ecshopx-cli  (then npx shopex help again)
+  console.log(`# If this text looks outdated: cd ai-tool && npm run build -w ecshopx-cli  (then npx -w ecshopx-cli shopex help again)
 
 shopex --version | -V   (print shopex semver)
 shopex version   (JSON: cli / agent-core / mcp-server versions + Node)

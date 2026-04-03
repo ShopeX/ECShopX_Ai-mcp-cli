@@ -1,20 +1,32 @@
-## ecshopx-agent-workspace（ai-tool）
+## ECShopX AI MCP / CLI（ecshopx-agent-workspace）
 
-**位置**：项目根目录下的 `ai-tool/` 目录  
-**包含包**：
+封装 ecshopx 后台与 H5 能力的 **MCP Server（stdio / HTTP）** 与命令行 **`shopex`**，三者为同一 workspace：
 
-- `ecshopx-agent-core`：封装 ecshopx API 的 TypeScript SDK（catalog、Token 管理、缓存、审计等）
-- `ecshopx-mcp-server`：基于 agent-core 的 MCP Server（stdio + HTTP）
-- `ecshopx-cli`：命令行工具 `shopex`，与 MCP 共用一套实现
+- `ecshopx-agent-core`：TypeScript SDK（catalog、Token、缓存、审计等）
+- `ecshopx-mcp-server`：基于 agent-core 的 MCP Server
+- `ecshopx-cli`：CLI `shopex`，与 MCP 共用实现
 
-整个目录可以单独提交到 Git / 上传到其它环境，作为独立的 Node workspace 使用。
+---
+
+### 0. 获取代码与目录说明
+
+从远端克隆后，**仓库根目录名为 `ECShopX_Ai-mcp-cli`**（内含根级 `package.json` 与上述三个子目录）。若本项目作为其它仓库子目录使用（例如 ecshopx-Java 下的 `ai-tool/`），**以下所有命令均在「含 `package.json` 的那一层」执行**，把路径换成你的实际目录即可。
+
+| 平台 | 克隆命令 |
+|------|----------|
+| GitHub | `git clone https://github.com/ShopeX/ECShopX_Ai-mcp-cli.git` |
+| Gitee | `git clone https://gitee.com/ShopeX/ECShopX_Ai-mcp-cli.git` |
+
+```bash
+cd ECShopX_Ai-mcp-cli
+```
 
 ---
 
 ### 1. 安装依赖
 
 ```bash
-cd ai-tool
+cd ECShopX_Ai-mcp-cli   # 或 cd ai-tool（嵌入大仓时）
 npm ci
 ```
 
@@ -39,29 +51,51 @@ npm run test:watch
 
 ### 3. 启动 MCP Server
 
-#### 3.1 stdio 模式（本地 Cursor / Agent 使用）
+#### 3.1 stdio 模式（本地 Cursor / Claude Code 等）
 
 ```bash
+cd ECShopX_Ai-mcp-cli
 npm run build
 npm run mcp:stdio
 # 等价：node ecshopx-mcp-server/dist/index.js
 ```
 
-在支持 MCP 的客户端中配置：
+**Cursor / 客户端配置要点**：
 
 - `command`: `node`
-- `args`: 绝对路径 `.../ai-tool/ecshopx-mcp-server/dist/index.js`
-- `cwd`: `.../ai-tool`（保持与 CLI 一致）
+- `args`: 指向 **`ecshopx-mcp-server/dist/index.js`** 的**绝对路径**（需先 `npm run build` 生成 `dist`）
+- `cwd`: **仓库根目录**的绝对路径（与 `ecshopx-cli`、依赖解析一致，填 `ECShopX_Ai-mcp-cli` 那一层）
+- `env`（按需）：
+  - `ECX_BASE_URL`：API 基址，例如 Java 环境 `http://ecxjava.test`，或对接 PHP 时 `http://ecxphp.test`
+  - `ECX_ACCESS_TOKEN`：后台 JWT（可选，按你的鉴权方式配置）
+  - `ECX_MCP_CONFIG_PATH`：MCP 工具白名单等配置的**绝对路径**，一般指向仓库内 `ecshopx-mcp-server/config.json`
 
-可按需设置：
+**`mcpServers` 配置样例**（将 `/path/to/ECShopX_Ai-mcp-cli` 全部替换为你本机克隆目录的绝对路径；Windows 使用 `C:\\Users\\...\\ECShopX_Ai-mcp-cli` 形式）：
 
-- `ECX_BASE_URL`：后端网关地址，例如 `http://ecxjava.test`
-- `ECX_ACCESS_TOKEN`：后台 JWT
-- `ECX_MCP_CONFIG_PATH`：MCP 白名单配置路径，例如 `ecshopx-mcp-server/config.json`
+```json
+{
+  "mcpServers": {
+    "ecshopx": {
+      "command": "node",
+      "args": [
+        "/path/to/ECShopX_Ai-mcp-cli/ecshopx-mcp-server/dist/index.js"
+      ],
+      "cwd": "/path/to/ECShopX_Ai-mcp-cli",
+      "env": {
+        "ECX_BASE_URL": "http://ecxphp.test",
+        "ECX_MCP_CONFIG_PATH": "/path/to/ECShopX_Ai-mcp-cli/ecshopx-mcp-server/config.json"
+      }
+    }
+  }
+}
+```
+
+若需长期 Token，可在 `env` 中增加 `"ECX_ACCESS_TOKEN": "你的JWT"`。对接 Java 网关时把 `ECX_BASE_URL` 改为例如 `http://ecxjava.test` 即可。
 
 #### 3.2 HTTP 模式（Dify / 远程 MCP 客户端）
 
 ```bash
+cd ECShopX_Ai-mcp-cli
 npm run build
 npm run mcp:http
 # 等价：node ecshopx-mcp-server/dist/transport/http.js
@@ -86,7 +120,7 @@ npm run mcp:http
 
 ### 4. Docker 相关
 
-> 以下命令均在 `ai-tool` 根目录执行。
+> 以下命令均在**仓库根目录**（`ECShopX_Ai-mcp-cli`）执行。
 
 ```bash
 # 构建 MCP 镜像
@@ -114,57 +148,84 @@ npm run docker:up-mcp:front-member-readonly
 
 ### 5. CLI（`shopex`）使用
 
-**修改过 `ecshopx-cli` 源码后，必须在 `ai-tool` 下重新编译**，否则 `npx shopex help` 仍是旧的 `dist/`：
+**重要**：`shopex` 由本仓库 workspace 包 **`ecshopx-cli`** 提供，**未**发布到 npm。若只写 **`npx shopex`**（不带 workspace），npm 会去 registry 找同名包并 **404**。请在**仓库根目录**（已执行 `npm ci`）使用下面任一方式：
+
+- `npx -w ecshopx-cli shopex …`（推荐）
+- `npm exec -w ecshopx-cli -- shopex …`
+- `node ecshopx-cli/dist/index.js …`
+
+**修改过 `ecshopx-cli` 源码后，必须重新编译**，否则 `npx -w ecshopx-cli shopex help` 仍是旧的 `dist/`：
 
 ```bash
-cd ai-tool
+cd ECShopX_Ai-mcp-cli   # 或你的仓库根路径
 npm run build -w ecshopx-cli
 ```
 
-构建完成后，在 **`ai-tool` 目录** 执行（保证用到本仓库的 `ecshopx-cli/dist`）：
+构建完成后，在**仓库根目录**执行：
 
 ```bash
-npx shopex help
+npx -w ecshopx-cli shopex help
 # 或
 node ecshopx-cli/dist/index.js help
 ```
 
-**与 `shopex help` 一致的核心用法**：
+**约定**：在仓库根目录下，下文 **`shopex`** 均指 `npx -w ecshopx-cli shopex`（与 `node ecshopx-cli/dist/index.js` 等价）。完整子命令列表以 **`shopex help`** 为准。
 
-- **C 端（推荐）**：`npx shopex goods list`、`npx shopex category list`、`npx shopex member login …`（见 `npx shopex help` 中「C-end / H5」一节）。**`ecshopx_h5_goods_list`** 在未传时还会由 catalog **`defaultQuery`** 补 **`company_id=1`**、**`item_type=normal`**（与现网常见实物商品列表一致）；分页默认 **`page=1`、`pageSize=3`** 及封顶见 catalog。其它带 **`page` / `pageSize`** 的 H5/会员工具默认 **`pageSize=10`** 等，后台 **`page` / `page_size`** 见各工具 `defaultPageSize` / `maxPageSize`。
-- **默认输出（非 `--verbose`）**：**会员登录**仍为 `{ "ok", "token" }` 或 `{ "ok", "status", "message" }`。**其它工具**为 `{ "tool", "status", "data", "summary", … }`，其中 **`tool`** 为 catalog 元数据但**去掉 `endpoint`**（不暴露 method/path/auth/timeout）；**不**打印顶层 HTTP **`request`**。`tool` 内含 **`key`、`title`、`title_zh`、`description`、`description_zh`、`cli_command`**（与 `shopex goods detail` 等命令对齐；JSON 为 **snake_case** `description_zh`，不是 `descriptionZH`）。上述字段紧挨在 `title`/`description` 之后输出，避免被 `params` 挤到末尾。调试请加 **`--verbose`**，输出完整 `ToolInvokeResult`（含 `tool.endpoint` 与 `request`）。
-- **会员登录**：`shopex member login` **必须**带 **`--username`** 与 **`--password`**；catalog 会合并 **`defaultBody`**（**`auth_type=local`**、**`check_type=password`** 等）。`shopex tool invoke ecshopx_member_auth_login --json '...'` 与上条默认/verbose 规则一致。
-- **错误输出**：`ecshopx-agent-core` 的 **`EcshopxUserError`** 表示用法/校验类问题；**CLI** 默认只打印 `message`（无堆栈），**MCP** `formatMcpToolError` 对同类错误同样只返回原文案，与 CLI 对齐；未预期异常仍会带堆栈便于排查。
-- **后台（operator）**：`npx shopex admin_goods search …`、`npx shopex admin_orders messages:new` 等（`admin_` 前缀与 C 端区分）
-- 只列 C 端 catalog：`npx shopex catalog list front`
-- 直接按 **catalog key** 调用（与 MCP 一致）：`npx shopex ecshopx_h5_goods_list`（默认 `--json '{}'`）
-- 简写：`npx shopex invoke ecshopx_h5_goods_list --json '{"page":1,"pageSize":10}'`
-- 完整：`npx shopex tool invoke ecshopx_h5_goods_list --json '...'`
+#### 命令怎么接
 
-若 `help` 第一行没有 `# If this text looks outdated...`，说明跑的不是刚编出来的 `dist`，请检查是否在 `ai-tool` 下执行、是否已 `npm run build -w ecshopx-cli`。
+- **C 端 / H5（推荐）**：`shopex goods list`、`shopex category list`、`shopex member login` … 详见 help 里 **「C-end / H5」**。
+- **后台 operator**：`shopex admin_goods search …`、`shopex admin_orders messages:new` …（工具 key 带 **`admin_`**，与 C 端区分）。
+- **只看 C 端 catalog**：`shopex catalog list front`。
+- **按 catalog key 调用**（与 MCP 一致）：
+  - `shopex ecshopx_h5_goods_list`（默认 `--json '{}'`）
+  - 简写：`shopex invoke ecshopx_h5_goods_list --json '{"page":1,"pageSize":10}'`
+  - 完整：`shopex tool invoke ecshopx_h5_goods_list --json '...'`
+
+#### 分页与默认参数
+
+- **`ecshopx_h5_goods_list`** 未传参时，catalog 的 **`defaultQuery`** 会补 **`company_id=1`**、**`item_type=normal`**；分页默认 **`page=1`、`pageSize=3`**，上限以 catalog 为准。
+- 其它带 **`page` / `pageSize`** 的 H5、会员工具，默认多为 **`pageSize=10`** 等；后台多为 **`page` / `page_size`**，见各工具的 **`defaultPageSize` / `maxPageSize`**。
+
+#### 输出长什么样
+
+- **不加 `--verbose`（默认）**
+  - **会员登录**：`{ "ok", "token" }` 或 `{ "ok", "status", "message" }`。
+  - **其它工具**：`{ "tool", "status", "data", "summary", … }`。其中 **`tool`** 为 catalog 元数据，但**不含 `endpoint`**，且不输出顶层 HTTP **`request`**（避免暴露 method/path 等）。`tool` 内包含 **`key`、`title`、`title_zh`、`description`、`description_zh`、`cli_command`**（字段名为 snake_case，例如 **`description_zh`**，不是 `descriptionZH`）；这些键会排在 **`title` / `description` 附近**，避免被 **`params`** 挤到 JSON 末尾。
+- **`--verbose`**：输出完整 **`ToolInvokeResult`**（含 **`tool.endpoint`**、**`request`**），用于调试。
+
+#### 会员登录
+
+- **`shopex member login`** 必须带 **`--username`**、**`--password`**；catalog 会合并 **`defaultBody`**（如 **`auth_type=local`**、**`check_type=password`**）。
+- 等价路径：`shopex tool invoke ecshopx_member_auth_login --json '...'`（输出规则同上）。
+
+#### 报错
+
+- **`EcshopxUserError`**（用法、参数校验等）：CLI 只打印 **`message`**（无堆栈）；MCP 侧 **`formatMcpToolError`** 同样只返回该文案。其它未预期异常仍会带堆栈，便于排查。
+
+若 `help` 第一行没有 `# If this text looks outdated...`，说明跑的不是刚编出来的 `dist`，请检查是否在仓库根目录执行、是否已 `npm run build -w ecshopx-cli`。
 
 常用命令：
 
 ```bash
 # 版本信息（cli / agent-core / mcp-server / node）
-npx shopex version
+npx -w ecshopx-cli shopex version
 
 # 环境快照（ECX_* 等）
-npx shopex env
+npx -w ecshopx-cli shopex env
 
 # 综合体检（版本 + 环境 + catalog 数量）
-npx shopex doctor
+npx -w ecshopx-cli shopex doctor
 
 # 检查 HTTP MCP 连通性（需要先 npm run mcp:http 或 docker 启好服务）
-npx shopex mcp ping
-npx shopex mcp ping --soft
+npx -w ecshopx-cli shopex mcp ping
+npx -w ecshopx-cli shopex mcp ping --soft
 ```
 
 ---
 
 ### 6. 作为独立模块迁移 / 上传时需包含的文件
 
-若要单独提交 / 上传 `ai-tool`，建议至少包含：
+若要单独提交 / 打包本 workspace，建议至少包含：
 
 - `package.json`
 - `package-lock.json`
@@ -175,15 +236,27 @@ npx shopex mcp ping --soft
 - `ecshopx-mcp-server/`
 - `ecshopx-cli/`
 
-在目标环境中执行：
+**一键校验**（确认上述布局完整，并检查各包 `src/`、MCP 的 `Dockerfile` 与 `docker-compose.yml`）：
 
 ```bash
-cd <解压后的 ai-tool 路径>
+cd ECShopX_Ai-mcp-cli   # 或仓库根目录
+npm run pack:verify
+```
+
+**一键打包**（生成 `../ai-tool-standalone-时间戳.tar.gz`，排除各包 `node_modules` / `dist` / `.git`、以及 **`ecshopx-mcp-server/.env`（勿把本机密钥打进包）**，保留 `ecshopx-mcp-server/.env.example` 等模板；压缩包内顶层目录名可能为 `ai-tool/`，以脚本为准；也可传输出路径：`npm run pack:archive -- /tmp/out.tgz`）：
+
+```bash
+cd ECShopX_Ai-mcp-cli
+npm run pack:archive
+```
+
+在目标环境中解压后进入**解压出的根目录**，执行：
+
+```bash
 npm ci
 npm run build
 npm test
 npm run mcp:stdio   # 或 npm run mcp:http
 ```
 
-即可获得与当前环境一致的 MCP + CLI 能力。 
-
+即可获得与当前环境一致的 MCP + CLI 能力。

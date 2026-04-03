@@ -40,7 +40,9 @@
     "docker:config-mcp:print": "docker compose -f ecshopx-mcp-server/docker-compose.yml config",
     "docker:smoke-mcp:front-public": "bash scripts/smoke-mcp-http-with-env.sh ecshopx-mcp-server/.env.front-public.example",
     "docker:smoke-mcp:front-member-readonly": "bash scripts/smoke-mcp-http-with-env.sh ecshopx-mcp-server/.env.front-member-readonly.example",
-    "docker:validate-all": "bash scripts/validate-docker-mcp-compose.sh"
+    "docker:validate-all": "bash scripts/validate-docker-mcp-compose.sh",
+    "pack:verify": "bash scripts/verify-standalone-package.sh",
+    "pack:archive": "bash scripts/pack-ai-tool.sh"
   }
 }
 
