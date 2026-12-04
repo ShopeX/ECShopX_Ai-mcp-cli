@@ -12,12 +12,13 @@ function maskSecret(value: string | undefined): string {
 }
 
 /**
- * 非敏感快照：用于 `ecx env` 与 MCP/Docker 排障（不落盘密钥）。
+ * 非敏感快照：用于 `shopex env` 与 MCP/Docker 排障（不落盘密钥）。
  */
 export function buildEnvSnapshot(session: SessionState | null): Record<string, unknown> {
   return {
     ECX_BASE_URL: process.env.ECX_BASE_URL ?? "(unset)",
     ECX_ACCESS_TOKEN: maskSecret(process.env.ECX_ACCESS_TOKEN),
+    ECX_MEMBER_ACCESS_TOKEN: maskSecret(process.env.ECX_MEMBER_ACCESS_TOKEN),
     ECX_WORKSPACE_ID: process.env.ECX_WORKSPACE_ID ?? "(unset)",
     ECX_GUARD_ALL_WRITES: process.env.ECX_GUARD_ALL_WRITES ?? "(unset)",
     ECX_MCP_AUDIT: process.env.ECX_MCP_AUDIT ?? "(unset)",

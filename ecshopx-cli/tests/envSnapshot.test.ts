@@ -29,4 +29,11 @@ describe("buildEnvSnapshot", () => {
   it("session is null when no file session", () => {
     expect((buildEnvSnapshot(null) as { session: unknown }).session).toBeNull();
   });
+
+  it("masks long ECX_MEMBER_ACCESS_TOKEN", () => {
+    vi.stubEnv("ECX_MEMBER_ACCESS_TOKEN", "m".repeat(32));
+    const s = buildEnvSnapshot(null) as Record<string, string>;
+    expect(s.ECX_MEMBER_ACCESS_TOKEN).toContain("…");
+    expect(s.ECX_MEMBER_ACCESS_TOKEN.length).toBeLessThan(32);
+  });
 });

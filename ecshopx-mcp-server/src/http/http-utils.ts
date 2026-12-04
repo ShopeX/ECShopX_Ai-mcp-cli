@@ -17,16 +17,53 @@ export function readBodyLimited(req: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    req.on("data", (c: Buffer) => {
-      total += c.length;
+    let settled = false;
+
+    const cleanup = () => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+    };
+
+    const onData = (c: Buffer | string) => {
+      if (settled) {
+        return;
+      }
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      total += buf.length;
       if (total > max) {
+        settled = true;
+        chunks.length = 0;
+        cleanup();
+        // Drain remaining bytes without buffering so the HTTP socket can cleanly send 413.
+        req.resume();
         reject(new Error("payload_too_large"));
         return;
       }
-      chunks.push(Buffer.from(c));
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+      chunks.push(buf);
+    };
+
+    const onEnd = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks));
+    };
+
+    const onError = (err: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
   });
 }
 
@@ -36,4 +73,8 @@ export function safeJsonParse(raw: string): unknown {
   } catch {
     throw new Error("invalid_json_body");
   }
+}
+
+export function isMcpEndpointPath(pathname: string): boolean {
+  return pathname === "/mcp" || pathname.startsWith("/mcp/");
 }

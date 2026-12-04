@@ -22,7 +22,7 @@
     "pretest": "bash scripts/check-no-src-js.sh",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ci": "npm run build && npm test",
+    "ci": "npm run build && npm run typecheck && npm test",
     "mcp:stdio": "node ecshopx-mcp-server/dist/index.js",
     "mcp:http": "node ecshopx-mcp-server/dist/transport/http.js",
     "mcp:smoke:http": "bash scripts/smoke-mcp-http.sh",

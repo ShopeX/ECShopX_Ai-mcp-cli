@@ -55,4 +55,42 @@ describe("invokeWithSessionCache", () => {
     expect(second.request.url).toBe("(session-cache)");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("isolates cache entries across different auth tokens and baseUrls", async () => {
+    let callCount = 0;
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      callCount++;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ data: { operator_id: callCount, name: `user-${callCount}` } })
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new EcshopxApiClient();
+    const cache = new SessionCache();
+
+    const userA = await invokeWithSessionCache(client, cache, "ecshopx_operator_get_info", {}, {
+      baseUrl: "https://tenant-a.example.com",
+      token: "jwt-user-a"
+    });
+    const userB = await invokeWithSessionCache(client, cache, "ecshopx_operator_get_info", {}, {
+      baseUrl: "https://tenant-a.example.com",
+      token: "jwt-user-b"
+    });
+    const userAAgain = await invokeWithSessionCache(client, cache, "ecshopx_operator_get_info", {}, {
+      baseUrl: "https://tenant-a.example.com",
+      token: "jwt-user-a"
+    });
+
+    expect(userA.fromCache).toBeUndefined();
+    expect(userB.fromCache).toBeUndefined();
+    expect(userAAgain.fromCache).toBe(true);
+    expect((userA.data as { data: { name: string } }).data.name).toBe("user-1");
+    expect((userB.data as { data: { name: string } }).data.name).toBe("user-2");
+    expect((userAAgain.data as { data: { name: string } }).data.name).toBe("user-1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

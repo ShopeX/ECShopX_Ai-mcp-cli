@@ -14,11 +14,24 @@ import {
   mcpRouteRequiresBearerAuth
 } from "../http/http-auth.js";
 import { buildRootDiscoveryPayload } from "../http/http-discovery.js";
-import { readBodyLimited, safeJsonParse } from "../http/http-utils.js";
+import { isMcpEndpointPath, maxBodyBytes, readBodyLimited, safeJsonParse } from "../http/http-utils.js";
 import { registerEcshopxTools } from "../server/registerTools.js";
 
-const PORT = Number(process.env.ECX_MCP_HTTP_PORT ?? String(DEFAULT_HTTP_PORT));
-const HOST = process.env.ECX_MCP_HTTP_HOST ?? DEFAULT_HTTP_HOST;
+function resolveHttpPort(): number {
+  const raw = process.env.ECX_MCP_HTTP_PORT;
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_HTTP_PORT;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    console.error(`[ecshopx-mcp] Invalid ECX_MCP_HTTP_PORT="${raw}", falling back to ${DEFAULT_HTTP_PORT}`);
+    return DEFAULT_HTTP_PORT;
+  }
+  return parsed;
+}
+
+const PORT = resolveHttpPort();
+const HOST = process.env.ECX_MCP_HTTP_HOST?.trim() || DEFAULT_HTTP_HOST;
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -53,7 +66,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     return;
   }
 
-  if (!url.startsWith("/mcp")) {
+  if (!isMcpEndpointPath(url)) {
     json(res, 404, {
       error: "not_found",
       hint: "GET / for discovery, POST /mcp for MCP, GET /health for liveness"
@@ -68,6 +81,18 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     });
     return;
   }
+
+  let mcp: McpServer | undefined;
+  let transport: StreamableHTTPServerTransport | undefined;
+  let closed = false;
+  const closeResources = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    void transport?.close();
+    void mcp?.close();
+  };
 
   try {
     let parsedBody: unknown;
@@ -87,7 +112,7 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
       }
     }
 
-    const mcp = new McpServer(
+    mcp = new McpServer(
       {
         name: MCP_SERVER_NAME,
         version: MCP_SERVER_VERSION
@@ -96,23 +121,21 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     );
     registerEcshopxTools(mcp);
 
-    const transport = new StreamableHTTPServerTransport({
+    transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined
     });
+    res.once("close", closeResources);
     await mcp.connect(transport);
     await transport.handleRequest(req, res, parsedBody);
-    res.on("close", () => {
-      void transport.close();
-      void mcp.close();
-    });
   } catch (e) {
+    closeResources();
     if (e instanceof Error && e.message === "payload_too_large") {
       if (!res.headersSent) {
         json(res, 413, {
           jsonrpc: "2.0",
           error: {
             code: -32000,
-            message: `Request body too large (max ${process.env.ECX_MCP_MAX_BODY_BYTES ?? "2097152"} bytes)`
+            message: `Request body too large (max ${maxBodyBytes()} bytes)`
           },
           id: null
         });
@@ -134,6 +157,9 @@ const server = createServer(async (req: IncomingMessage, res: ServerResponse) =>
     }
   }
 });
+
+server.headersTimeout = 30_000;
+server.requestTimeout = 60_000;
 
 server.listen(PORT, HOST, () => {
   console.error(

@@ -26,6 +26,62 @@ export function toolRequiresWriteGuard(tool: CatalogTool, env: NodeJS.ProcessEnv
   return true;
 }
 
+/**
+ * Joins `baseUrl` with `/api${apiPath}` while preserving any path prefix configured on `baseUrl`
+ * (e.g. `https://example.com/ecshopx/` + `/h5app/wxapp/goods/items` -> `https://example.com/ecshopx/api/h5app/wxapp/goods/items`).
+ */
+export function buildApiUrl(baseUrl: string, apiPath: string): URL {
+  const normalizedBase = ensureTrailingSlashRemoved(baseUrl.trim());
+  const normalizedPath = apiPath.startsWith("/") ? apiPath : `/${apiPath}`;
+  const parsed = new URL(normalizedBase);
+  const basePath = parsed.pathname.replace(/\/+$/, "");
+  parsed.pathname = `${basePath}/api${normalizedPath}`;
+  parsed.search = "";
+  parsed.hash = "";
+  return parsed;
+}
+
+async function parseResponseBody(response: Response): Promise<unknown> {
+  if (response.status === 204 || response.status === 205) {
+    return null;
+  }
+  const contentType = (response.headers.get("content-type") ?? "").toLowerCase();
+  const isJson = contentType.includes("application/json") || contentType.includes("+json");
+  if (typeof response.text === "function") {
+    const text = await response.text();
+    if (text.length === 0) {
+      return null;
+    }
+    if (isJson) {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        return text;
+      }
+    }
+    return text;
+  }
+  if (isJson && typeof response.json === "function") {
+    try {
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extractTokenFromResponse(response: Response, data: unknown): string | null {
+  const headerAuth = response.headers.get("authorization") ?? response.headers.get("Authorization");
+  if (headerAuth?.toLowerCase().startsWith("bearer ")) {
+    const trimmed = headerAuth.slice(7).trim();
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+  }
+  return extractTokenFromEnvelope(data);
+}
+
 export class EcshopxApiClient {
   async invoke(tool: CatalogTool, input: Record<string, unknown>, options: InvokeOptions = {}): Promise<ToolInvokeResult> {
     const started = Date.now();
@@ -64,7 +120,7 @@ export class EcshopxApiClient {
     }
 
     const { path, query, headers: requestHeaders, body } = buildRequest(tool, requestInput);
-    const url = new URL(`/api${path}`, ensureTrailingSlashRemoved(baseUrl));
+    const url = buildApiUrl(baseUrl, path);
 
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null) {
@@ -126,13 +182,13 @@ export class EcshopxApiClient {
     const sessionToken = tool.endpoint.auth === "member_jwt" ? options.session?.memberToken : options.session?.token;
     let token = options.token ?? sessionToken;
     const refreshOn401 = options.refreshOnUnauthorized !== false;
+    const timeoutMs = effectiveTimeoutMs(tool);
 
     const attempt = async (bearer: string | undefined): Promise<{
       response: Response;
       data: unknown;
     }> => {
       const controller = new AbortController();
-      const timeoutMs = effectiveTimeoutMs(tool);
       const timeout = setTimeout(() => controller.abort("upstream_timeout"), timeoutMs);
       timeout.unref?.();
       const headers: Record<string, string> = {
@@ -160,8 +216,7 @@ export class EcshopxApiClient {
           signal: controller.signal
         });
 
-        const contentType = response.headers.get("content-type") ?? "";
-        const data = contentType.includes("application/json") ? await response.json() : await response.text();
+        const data = await parseResponseBody(response);
         return { response, data };
       } catch (error) {
         if (isAbortError(error)) {
@@ -177,6 +232,13 @@ export class EcshopxApiClient {
 
     let refreshedToken: string | undefined;
 
+    if (tool.endpoint.path === "/token/refresh" && response.status >= 200 && response.status < 300) {
+      const explicitRefreshed = extractTokenFromResponse(response, data);
+      if (explicitRefreshed) {
+        refreshedToken = explicitRefreshed;
+      }
+    }
+
     if (
       response.status === 401 &&
       refreshOn401 &&
@@ -184,7 +246,7 @@ export class EcshopxApiClient {
       token &&
       tool.endpoint.path !== "/token/refresh"
     ) {
-      const newToken = await tryRefreshJwt(baseUrl, token, tool.endpoint.refreshPath ?? "/token/refresh");
+      const newToken = await tryRefreshJwt(baseUrl, token, tool.endpoint.refreshPath ?? "/token/refresh", timeoutMs);
       if (newToken) {
         refreshedToken = newToken;
         token = newToken;
@@ -269,30 +331,36 @@ export function stripMetaInputKeys(input: Record<string, unknown>): Record<strin
   return out;
 }
 
-async function tryRefreshJwt(baseUrl: string, currentToken: string, refreshPath: string): Promise<string | null> {
-  const url = new URL(`/api${refreshPath}`, ensureTrailingSlashRemoved(baseUrl));
+async function tryRefreshJwt(
+  baseUrl: string,
+  currentToken: string,
+  refreshPath: string,
+  timeoutMs: number
+): Promise<string | null> {
+  const url = buildApiUrl(baseUrl, refreshPath);
   const auth = currentToken.startsWith("Bearer ") ? currentToken : `Bearer ${currentToken}`;
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    headers: { Accept: "application/json", Authorization: auth }
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort("upstream_timeout"), timeoutMs);
+  timeout.unref?.();
 
-  if (!response.ok) {
+  try {
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: auth },
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = await parseResponseBody(response);
+    return extractTokenFromResponse(response, data);
+  } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const headerAuth = response.headers.get("authorization") ?? response.headers.get("Authorization");
-  if (headerAuth?.toLowerCase().startsWith("bearer ")) {
-    return headerAuth.slice(7).trim();
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    const body = await response.json();
-    return extractTokenFromEnvelope(body);
-  }
-
-  return null;
 }
 
 function extractTokenFromEnvelope(payload: unknown): string | null {
@@ -303,12 +371,12 @@ function extractTokenFromEnvelope(payload: unknown): string | null {
   const inner = record.data;
   if (inner && typeof inner === "object") {
     const token = (inner as Record<string, unknown>).token;
-    if (typeof token === "string") {
+    if (typeof token === "string" && token.length > 0) {
       return token;
     }
   }
   const direct = record.token;
-  return typeof direct === "string" ? direct : null;
+  return typeof direct === "string" && direct.length > 0 ? direct : null;
 }
 
 /** Coerce list page size to an integer in [1, max] (upstream may send strings). */
@@ -420,7 +488,7 @@ function extractDataNode(payload: unknown): unknown {
 }
 
 function ensureTrailingSlashRemoved(baseUrl: string): string {
-  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  return baseUrl.replace(/\/+$/, "");
 }
 
 function effectiveTimeoutMs(tool: CatalogTool): number {

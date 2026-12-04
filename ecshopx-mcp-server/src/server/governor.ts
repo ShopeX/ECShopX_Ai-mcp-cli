@@ -8,9 +8,9 @@ export interface GovernorMetrics {
 
 export class ExecutionGovernor {
   private inFlight = 0;
-  private readonly buckets = new Map<string, WindowBucket>();
   private rejectedConcurrency = 0;
   private rejectedRate = 0;
+  private readonly buckets = new Map<string, WindowBucket>();
 
   tryAcquire(tool: CatalogTool): { ok: true; release: () => void } | { ok: false; reason: "busy" | "rate_limited" } {
     const limits = currentGovernorLimits();
@@ -20,15 +20,21 @@ export class ExecutionGovernor {
       return { ok: false, reason: "busy" };
     }
 
-    if (!this.consumeWindow("global", limits.windowMs, limits.maxRequestsPerWindow)) {
+    const now = Date.now();
+    this.pruneExpiredBuckets(now);
+
+    // Check both global and per-tool windows before mutating counts so a per-tool rejection
+    // does not unfairly consume global quota.
+    if (
+      !this.canConsumeWindow("global", now, limits.maxRequestsPerWindow) ||
+      !this.canConsumeWindow(tool.key, now, limits.maxRequestsPerToolWindow)
+    ) {
       this.rejectedRate++;
       return { ok: false, reason: "rate_limited" };
     }
 
-    if (!this.consumeWindow(tool.key, limits.windowMs, limits.maxRequestsPerToolWindow)) {
-      this.rejectedRate++;
-      return { ok: false, reason: "rate_limited" };
-    }
+    this.incrementWindow("global", now, limits.windowMs, limits.maxRequestsPerWindow);
+    this.incrementWindow(tool.key, now, limits.windowMs, limits.maxRequestsPerToolWindow);
 
     this.inFlight++;
     let released = false;
@@ -59,21 +65,35 @@ export class ExecutionGovernor {
     this.rejectedRate = 0;
   }
 
-  private consumeWindow(key: string, windowMs: number, limit: number): boolean {
+  private canConsumeWindow(key: string, now: number, limit: number): boolean {
     if (limit <= 0) {
       return true;
     }
-    const now = Date.now();
+    const current = this.buckets.get(key);
+    if (!current || current.resetAt <= now) {
+      return true;
+    }
+    return current.count < limit;
+  }
+
+  private incrementWindow(key: string, now: number, windowMs: number, limit: number): void {
+    if (limit <= 0) {
+      return;
+    }
     const current = this.buckets.get(key);
     if (!current || current.resetAt <= now) {
       this.buckets.set(key, { count: 1, resetAt: now + windowMs });
-      return true;
-    }
-    if (current.count >= limit) {
-      return false;
+      return;
     }
     current.count++;
-    return true;
+  }
+
+  private pruneExpiredBuckets(now: number): void {
+    for (const [key, bucket] of this.buckets) {
+      if (bucket.resetAt <= now) {
+        this.buckets.delete(key);
+      }
+    }
   }
 }
 
