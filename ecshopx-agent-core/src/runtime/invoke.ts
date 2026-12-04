@@ -1,7 +1,7 @@
 import { getCatalogTool } from "../catalog/allCatalog.js";
 import { EcshopxApiClient, stripMetaInputKeys, toolRequiresWriteGuard } from "../client/ecshopxClient.js";
 import type { InvokeOptions, ToolInvokeResult } from "../types.js";
-import { SessionCache } from "./sessionCache.js";
+import { buildSessionCacheScopeKey, SessionCache } from "./sessionCache.js";
 
 export async function invokeToolByKey(
   toolKey: string,
@@ -23,6 +23,7 @@ export async function invokeWithSessionCache(
 ): Promise<ToolInvokeResult> {
   const tool = getCatalogTool(toolKey);
   const cleanedForKey = stripMetaInputKeys(input);
+  const scopeKey = buildSessionCacheScopeKey(tool, options);
   const hasFields =
     Boolean(options.fields?.length) ||
     Boolean(input.fields ?? input._fields);
@@ -34,7 +35,7 @@ export async function invokeWithSessionCache(
   }
 
   if (!hasFields && !hasDryRun) {
-    const hit = cache.get(tool, cleanedForKey);
+    const hit = cache.get(tool, cleanedForKey, scopeKey);
     if (hit) {
       return {
         tool,
@@ -60,7 +61,7 @@ export async function invokeWithSessionCache(
     result.status < 300 &&
     !result.refreshedToken
   ) {
-    cache.set(tool, cleanedForKey, { status: result.status, data: result.data, summary: result.summary });
+    cache.set(tool, cleanedForKey, { status: result.status, data: result.data, summary: result.summary }, scopeKey);
   }
   return result;
 }

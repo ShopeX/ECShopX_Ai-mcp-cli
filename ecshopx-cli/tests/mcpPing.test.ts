@@ -83,4 +83,26 @@ describe("isMcpPingOk", () => {
       })
     ).toBe(false);
   });
+
+  it("reports a timeout error instead of hanging when fetch stalls", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        });
+      })
+    );
+    try {
+      const report = await runMcpPing({ baseUrl: "http://127.0.0.1:3030", timeoutMs: 25 });
+      expect((report.get_health as { error?: string }).error).toContain("timed out");
+      expect(isMcpPingOk(report)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

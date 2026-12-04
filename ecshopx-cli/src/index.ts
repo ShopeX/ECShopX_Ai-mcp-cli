@@ -250,19 +250,29 @@ async function handleTool(argv: string[]): Promise<void> {
     );
   }
   const key = argv[1];
-  const jsonIdx = argv.indexOf("--json");
-  if (!key || jsonIdx < 0 || argv[jsonIdx + 1] === undefined) {
+  const jsonValue = readFlag(argv, "--json");
+  if (!key || jsonValue === undefined) {
     throw new EcshopxUserError(
       "Usage: shopex tool invoke <tool_key> --json '{\"page\":1}' [--dry-run] [--confirm] [--confirm-token <token>]"
     );
   }
-  const jsonValue = argv[jsonIdx + 1];
   const dryRun = argv.includes("--dry-run");
   const confirm = argv.includes("--confirm");
   const confirmToken = readFlag(argv, "--confirm-token");
 
   const tool = getCatalogTool(key);
-  const input = JSON.parse(jsonValue) as Record<string, unknown>;
+  let parsedInput: unknown;
+  try {
+    parsedInput = JSON.parse(jsonValue);
+  } catch (err) {
+    throw new EcshopxUserError(
+      `Invalid JSON for --json: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  if (!parsedInput || typeof parsedInput !== "object" || Array.isArray(parsedInput)) {
+    throw new EcshopxUserError("Invalid --json payload: expected a JSON object (e.g. '{\"page\":1}').");
+  }
+  const input = parsedInput as Record<string, unknown>;
   const tokenManager = new TokenManager();
   const session = await tokenManager.loadMerged();
   const client = new EcshopxApiClient();
@@ -300,7 +310,9 @@ async function handleAuth(argv: string[]): Promise<void> {
       throw new EcshopxUserError("Login succeeded but no token was found in response payload.");
     }
 
+    const existing = await tokenManager.load();
     await tokenManager.save({
+      ...existing,
       baseUrl,
       loginAccount,
       token,
@@ -320,7 +332,14 @@ async function handleAuth(argv: string[]): Promise<void> {
     const client = new EcshopxApiClient();
     const tool = getCatalogTool("ecshopx_auth_refresh");
     const result = await client.invoke(tool, {}, { session, refreshOnUnauthorized: false });
-    await persistIfRefreshed(tokenManager, result.refreshedToken);
+    if (result.status < 200 || result.status >= 300) {
+      throw new EcshopxUserError(`Token refresh failed with HTTP ${result.status}: ${result.summary}`);
+    }
+    const nextToken = result.refreshedToken ?? extractToken(result.data);
+    if (!nextToken) {
+      throw new EcshopxUserError("Token refresh succeeded but no refreshed token was found in response.");
+    }
+    await persistIfRefreshed(tokenManager, nextToken);
     const after = await tokenManager.loadMerged();
     console.log(
       JSON.stringify(
@@ -653,9 +672,12 @@ function extractToken(payload: unknown): string | undefined {
   const data = record.data;
   if (data && typeof data === "object") {
     const token = (data as Record<string, unknown>).token;
-    if (typeof token === "string") {
+    if (typeof token === "string" && token.length > 0) {
       return token;
     }
+  }
+  if (typeof record.token === "string" && record.token.length > 0) {
+    return record.token;
   }
 
   return undefined;

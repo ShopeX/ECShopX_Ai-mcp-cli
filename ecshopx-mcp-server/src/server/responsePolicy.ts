@@ -1,5 +1,4 @@
-import type { CatalogTool } from "ecshopx-agent-core";
-import { presentPayloadForAgent } from "ecshopx-agent-core/dist/runtime/present.js";
+import { presentPayloadForAgent, type CatalogTool } from "ecshopx-agent-core";
 
 export function presentStructuredData(tool: CatalogTool, payload: unknown, maxItems?: number): {
   data: unknown;

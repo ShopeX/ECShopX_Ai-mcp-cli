@@ -48,4 +48,31 @@ describe("SessionCache stale fallback", () => {
       process.env.ECX_MCP_STALE_GRACE_MS = oldGrace;
     }
   });
+
+  it("preserves dry_run guard.confirm_token even with tight compact limits", () => {
+    const tool = getCatalogTool("ecshopx_auth_invalidate");
+    const token = "a".repeat(48);
+    const result = presentPayloadForAgent(
+      tool,
+      {
+        dry_run: true,
+        implicit_dry_run: true,
+        method: "GET",
+        url: "https://shop.example.com/api/token/invalidate",
+        query: {},
+        headers: {},
+        body: undefined,
+        guard: { confirm_token: token, expires_at: "2026-12-04T00:00:00.000Z" }
+      },
+      { mode: "compact", maxObjectFields: 2, maxStringLength: 10 }
+    );
+    const data = result.data as { guard?: { confirm_token?: string } };
+    expect(data.guard?.confirm_token).toBe(token);
+  });
+
+  it("handles maxStringLength <= 3 without negative slicing", () => {
+    const tool = getCatalogTool("ecshopx_h5_goods_list");
+    const result = presentPayloadForAgent(tool, { title: "abcdef" }, { mode: "compact", maxStringLength: 2 });
+    expect((result.data as { title: string }).title).toBe("ab");
+  });
 });

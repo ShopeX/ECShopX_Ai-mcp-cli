@@ -60,6 +60,16 @@ interface CompactContext {
   maxStringLength: number;
 }
 
+function truncateString(value: string, maxLength: number): string {
+  if (value.length <= maxLength) {
+    return value;
+  }
+  if (maxLength <= 3) {
+    return value.slice(0, maxLength);
+  }
+  return `${value.slice(0, maxLength - 3)}...`;
+}
+
 function compactUnknown(value: unknown, ctx: CompactContext, state: { truncated: boolean }, depth: number): unknown {
   if (value === null || value === undefined) {
     return value;
@@ -70,7 +80,7 @@ function compactUnknown(value: unknown, ctx: CompactContext, state: { truncated:
       return value;
     }
     state.truncated = true;
-    return `${value.slice(0, ctx.maxStringLength - 3)}...`;
+    return truncateString(value, ctx.maxStringLength);
   }
 
   if (typeof value !== "object") {
@@ -92,6 +102,20 @@ function compactUnknown(value: unknown, ctx: CompactContext, state: { truncated:
   }
 
   const record = value as Record<string, unknown>;
+
+  // Preserve dry_run preview guard metadata intact so agents can always read confirm_token in step 2.
+  if (depth === 0 && record.dry_run === true) {
+    const preserved: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(record)) {
+      if (key === "guard") {
+        preserved[key] = val;
+      } else {
+        preserved[key] = compactUnknown(val, ctx, state, depth + 1);
+      }
+    }
+    return preserved;
+  }
+
   const listLikeKey = firstPresentKey(record, ["list", "items", "rows"]);
   if (listLikeKey) {
     const listValue = record[listLikeKey];
@@ -106,11 +130,7 @@ function compactUnknown(value: unknown, ctx: CompactContext, state: { truncated:
   if ("data" in record && depth === 0) {
     const compacted: Record<string, unknown> = {};
     for (const key of preferredEnvelopeKeys(record)) {
-      if (key === "data") {
-        compacted[key] = compactUnknown(record[key], ctx, state, depth + 1);
-      } else {
-        compacted[key] = compactUnknown(record[key], ctx, state, depth + 1);
-      }
+      compacted[key] = compactUnknown(record[key], ctx, state, depth + 1);
     }
     return compacted;
   }

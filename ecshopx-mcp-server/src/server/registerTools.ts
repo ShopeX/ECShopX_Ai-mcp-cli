@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   type AuditEvent,
+  buildSessionCacheScopeKey,
   catalogToolForPublicView,
   DEFAULT_SESSION_PATH,
   EcshopxApiClient,
@@ -293,9 +294,19 @@ export function registerEcshopxTools(server: McpServer, sessionCache: SessionCac
               ? member_access_token
               : (process.env.ECX_MEMBER_ACCESS_TOKEN ?? session?.memberToken);
           const token = tool.endpoint.auth === "member_jwt" ? memberToken : operatorToken;
+          const invokeOptionsBase = {
+            baseUrl,
+            token,
+            session: session ?? undefined
+          };
+          const canUseStale =
+            tool.readOnly &&
+            dry_run !== true &&
+            !(Array.isArray(fields) && fields.length > 0);
+          const staleScopeKey = buildSessionCacheScopeKey(tool, invokeOptionsBase);
           const permit = governor.tryAcquire(tool);
           if (!permit.ok) {
-            const stale = tool.readOnly ? getStaleCache(sessionCache, tool, input) : null;
+            const stale = canUseStale ? getStaleCache(sessionCache, tool, input, staleScopeKey) : null;
             if (stale) {
               const degraded = presentStructuredData(
                 tool,
@@ -391,7 +402,7 @@ export function registerEcshopxTools(server: McpServer, sessionCache: SessionCac
               structuredContent
             };
           } catch (error) {
-            const stale = tool.readOnly && isDegradeableError(error) ? getStaleCache(sessionCache, tool, input) : null;
+            const stale = canUseStale && isDegradeableError(error) ? getStaleCache(sessionCache, tool, input, staleScopeKey) : null;
             if (stale) {
               const degraded = presentStructuredData(
                 tool,
@@ -452,14 +463,19 @@ function errorMessage(error: unknown): string {
 function getStaleCache(
   cache: SessionCache,
   tool: (typeof allCatalog)[number],
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  scopeKey: string
 ): { status: number; data: unknown; summary: string } | null {
   const maybe = cache as SessionCache & {
-    getStale?: (toolArg: (typeof allCatalog)[number], inputArg: Record<string, unknown>) => {
+    getStale?: (
+      toolArg: (typeof allCatalog)[number],
+      inputArg: Record<string, unknown>,
+      scopeKeyArg?: string
+    ) => {
       status: number;
       data: unknown;
       summary: string;
     } | null;
   };
-  return maybe.getStale ? maybe.getStale(tool, input) : null;
+  return maybe.getStale ? maybe.getStale(tool, input, scopeKey) : null;
 }

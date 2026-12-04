@@ -1,10 +1,54 @@
 import { createHash } from "node:crypto";
-import type { CatalogTool, ToolInvokeResult } from "../types.js";
+import type { CatalogTool, InvokeOptions, ToolInvokeResult } from "../types.js";
 
 interface CacheEntry {
   expiresAt: number;
   staleUntil: number;
   payload: Pick<ToolInvokeResult, "status" | "data" | "summary">;
+}
+
+const DEFAULT_MAX_CACHE_ENTRIES = 500;
+
+/**
+ * Builds an isolation scope key so multi-tenant / multi-user invocations
+ * (different baseUrl, workspaceId, or auth token) never collide in SessionCache.
+ */
+export function buildSessionCacheScopeKey(tool: CatalogTool, options: InvokeOptions = {}): string {
+  const baseUrl = (options.baseUrl ?? options.session?.baseUrl ?? "").trim().replace(/\/+$/, "");
+  const workspaceId = options.session?.workspaceId ?? "";
+  let authIdentity = "";
+  if (tool.endpoint.auth !== "none") {
+    const rawToken =
+      options.token ??
+      (tool.endpoint.auth === "member_jwt" ? options.session?.memberToken : options.session?.token) ??
+      "";
+    if (rawToken) {
+      const normalized = rawToken.startsWith("Bearer ") ? rawToken.slice(7).trim() : rawToken.trim();
+      authIdentity = createHash("sha256").update(normalized).digest("hex");
+    }
+  }
+  return JSON.stringify([baseUrl, workspaceId, tool.endpoint.auth, authIdentity]);
+}
+
+function canonicalize(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+  if (value === null || value === undefined || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    return "[circular]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalize(item, seen));
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    const v = (value as Record<string, unknown>)[key];
+    if (v !== undefined) {
+      out[key] = canonicalize(v, seen);
+    }
+  }
+  return out;
 }
 
 /** In-memory TTL cache for read-heavy catalog tools (session / workspace scope). */
@@ -16,7 +60,13 @@ export class SessionCache {
   private evictions = 0;
   private staleHits = 0;
 
-  get(tool: CatalogTool, input: Record<string, unknown>): Pick<ToolInvokeResult, "status" | "data" | "summary"> | null {
+  constructor(private readonly maxEntries = DEFAULT_MAX_CACHE_ENTRIES) {}
+
+  get(
+    tool: CatalogTool,
+    input: Record<string, unknown>,
+    scopeKey = ""
+  ): Pick<ToolInvokeResult, "status" | "data" | "summary"> | null {
     if (tool.cacheScope === "none" || tool.endpoint.method !== "GET") {
       return null;
     }
@@ -24,10 +74,11 @@ export class SessionCache {
     if (ttl <= 0) {
       return null;
     }
-    const key = cacheKey(tool.key, input);
+    const key = cacheKey(tool.key, input, scopeKey);
     const entry = this.store.get(key);
-    if (!entry || entry.expiresAt <= Date.now()) {
-      if (entry && entry.staleUntil <= Date.now()) {
+    const now = Date.now();
+    if (!entry || entry.expiresAt <= now) {
+      if (entry && entry.staleUntil <= now) {
         this.store.delete(key);
         this.evictions++;
       }
@@ -38,7 +89,12 @@ export class SessionCache {
     return entry.payload;
   }
 
-  set(tool: CatalogTool, input: Record<string, unknown>, payload: Pick<ToolInvokeResult, "status" | "data" | "summary">): void {
+  set(
+    tool: CatalogTool,
+    input: Record<string, unknown>,
+    payload: Pick<ToolInvokeResult, "status" | "data" | "summary">,
+    scopeKey = ""
+  ): void {
     if (tool.cacheScope === "none" || tool.endpoint.method !== "GET") {
       return;
     }
@@ -46,20 +102,33 @@ export class SessionCache {
     if (ttl <= 0) {
       return;
     }
+    const now = Date.now();
+    this.pruneFullyExpired(now);
+
     const staleGraceMs = staleGraceMsForTool(tool);
-    const key = cacheKey(tool.key, input);
-    this.store.set(key, { expiresAt: Date.now() + ttl, staleUntil: Date.now() + ttl + staleGraceMs, payload });
+    const key = cacheKey(tool.key, input, scopeKey);
+    this.store.delete(key);
+    while (this.store.size >= this.maxEntries) {
+      const oldest = this.store.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.store.delete(oldest);
+      this.evictions++;
+    }
+    this.store.set(key, { expiresAt: now + ttl, staleUntil: now + ttl + staleGraceMs, payload });
     this.sets++;
   }
 
   getStale(
     tool: CatalogTool,
-    input: Record<string, unknown>
+    input: Record<string, unknown>,
+    scopeKey = ""
   ): Pick<ToolInvokeResult, "status" | "data" | "summary"> | null {
     if (tool.cacheScope === "none" || tool.endpoint.method !== "GET") {
       return null;
     }
-    const key = cacheKey(tool.key, input);
+    const key = cacheKey(tool.key, input, scopeKey);
     const entry = this.store.get(key);
     if (!entry) {
       this.misses++;
@@ -96,14 +165,19 @@ export class SessionCache {
     this.evictions = 0;
     this.staleHits = 0;
   }
+
+  private pruneFullyExpired(now: number): void {
+    for (const [k, entry] of this.store) {
+      if (entry.staleUntil <= now) {
+        this.store.delete(k);
+        this.evictions++;
+      }
+    }
+  }
 }
 
-function cacheKey(toolKey: string, input: Record<string, unknown>): string {
-  const normalized = { ...input };
-  const sorted = Object.keys(normalized)
-    .sort()
-    .map((k) => [k, normalized[k]] as const);
-  const raw = JSON.stringify([toolKey, sorted]);
+function cacheKey(toolKey: string, input: Record<string, unknown>, scopeKey: string): string {
+  const raw = JSON.stringify([scopeKey, toolKey, canonicalize(input)]);
   return createHash("sha256").update(raw).digest("hex");
 }
 
